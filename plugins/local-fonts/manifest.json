@@ -1,0 +1,24 @@
+{
+	"format": 1,
+	"id": "com.tdortman.local-fonts",
+	"name": "Local Fonts",
+	"description": "Pick local static or variable .ttf / .otf files (or your system font) for Discord's normal and monospace fonts.",
+	"author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+	"icon": "TextIcon",
+	"version": "1.1.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": "*"
+		},
+		"valenced.api.themes": {
+			"version": ">=1 <2"
+		},
+		"valenced.settings.themes": {}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
