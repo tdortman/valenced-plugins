@@ -5,13 +5,26 @@ import {
 import { Design } from '@valenced/discord/design'
 import { Stores } from '@valenced/discord/flux'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
-import { before } from '@valenced/patcher'
+import { callNativeMethodSync } from '@valenced/modules/native'
+import { instead } from '@valenced/patcher'
 import { useMemo } from 'react'
 import { Text as RNText, StyleSheet, View } from 'react-native'
 import { resolveActiveShikiTheme } from './storage'
-import { coalesceStyledRuns, extractJsonPalette, tokenizeJson } from './theme'
+import {
+	buildNativeViewerPayload,
+	coalesceStyledRuns,
+	extractJsonPalette,
+	tokenizeJson,
+} from './theme'
 import type { DiscordModules } from '@valenced/discord/types'
 import type { ComponentType } from 'react'
+import type { JsonThemePalette, StyledRun } from './theme'
+
+declare module '@valenced/modules/native' {
+	interface NativeMethods {
+		'com.tdortman.shiki.openViewer': [[json: string], boolean]
+	}
+}
 
 type ThemeStore = DiscordModules.Flux.Store<{
 	theme: 'light' | 'dark' | 'darker' | 'midnight'
@@ -93,8 +106,28 @@ function HighlightedMessageDetails({ json }: { json: string }) {
 	)
 }
 
+function tryOpenNativeViewer(
+	json: string,
+	palette: JsonThemePalette,
+	runs: StyledRun[] | null,
+): boolean {
+	try {
+		const payload = buildNativeViewerPayload(
+			'Message JSON',
+			json,
+			palette,
+			runs,
+		)
+		return Boolean(
+			callNativeMethodSync('com.tdortman.shiki.openViewer', [payload]),
+		)
+	} catch {
+		return false
+	}
+}
+
 export function patchViewRaw(isEnabled: () => boolean): () => void {
-	return before(ActionSheetActionCreators, 'openLazy', args => {
+	return instead(ActionSheetActionCreators, 'openLazy', (args, orig) => {
 		const sheetProps = args[2]
 		if (
 			isEnabled() &&
@@ -104,10 +137,25 @@ export function patchViewRaw(isEnabled: () => boolean): () => void {
 			'json' in sheetProps &&
 			typeof sheetProps.json === 'string'
 		) {
+			const json = sheetProps.json
+			const polarity =
+				(Stores.ThemeStore as ThemeStore).theme === 'light' ? 'light' : 'dark'
+			const theme = resolveActiveShikiTheme(polarity)
+			const palette = extractJsonPalette(theme, polarity)
+			const runs =
+				json.length <= MaxHighlightLength
+					? coalesceStyledRuns(tokenizeJson(json), palette)
+					: null
+
+			if (tryOpenNativeViewer(json, palette, runs)) {
+				ActionSheetActionCreators.hideActionSheet()
+				return
+			}
+
 			args[0] = Promise.resolve({
 				default: HighlightedMessageDetails as ComponentType<unknown>,
 			})
 		}
-		return args
+		return orig(...args)
 	})
 }

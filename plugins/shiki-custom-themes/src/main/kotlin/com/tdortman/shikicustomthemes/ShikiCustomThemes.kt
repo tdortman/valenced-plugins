@@ -3,7 +3,11 @@
 package com.tdortman.shikicustomthemes
 
 import android.app.Dialog
+import android.content.Context
+import app.valenced.bridge.asDelegate
 import app.valenced.plugins.plugin
+import app.valenced.xposed.api.DexFinder
+import app.valenced.xposed.api.registerNativeMethod
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import java.lang.reflect.Modifier
@@ -15,7 +19,8 @@ private const val SHIKI_CODE_VIEWER_CLASS =
  * Native Android half of `com.tdortman.shiki-custom-themes`.
  *
  * Hooks `palmdevs.shiki-codeblocks`'s code viewer dialog to add pinch-to-zoom,
- * a tap-to-reset zoom indicator, and a line-wrap toggle.
+ * a tap-to-reset zoom indicator, and a line-wrap toggle, and exposes the same
+ * native viewer to JS (used for View Raw message JSON).
  */
 @Suppress("UNUSED")
 val shikiCustomThemes =
@@ -33,7 +38,25 @@ val shikiCustomThemes =
                     )
                 }.onFailure {
                     log.w("Shiki CodeViewerKt not found; code viewer zoom disabled: ${it.message}")
-                }.getOrNull() ?: return@start
+                }.getOrNull()
+
+            val codeFont = resolveShikiCodeFont(codeViewerClass, dexFinder)
+
+            registerNativeMethod("com.tdortman.shiki.openViewer") { args ->
+                val payload by args.asDelegate().string()
+                withAppActivity { activity ->
+                    activity.runOnUiThread {
+                        runCatching {
+                            showCustomCodeViewer(activity, payload, codeFont)
+                        }.onFailure {
+                            log.e("Failed to open native code viewer", it)
+                        }
+                    }
+                }
+                true
+            }
+
+            if (codeViewerClass == null) return@start
 
             // Match only the top-level `showCodeViewer` entry point, never local helpers like `showCodeViewer$px`.
             val showMethods =
@@ -90,3 +113,15 @@ val shikiCustomThemes =
             CodeViewerZoom.resetSessionState()
         }
     }
+
+@Suppress("UNCHECKED_CAST")
+private fun resolveShikiCodeFont(
+    codeViewerClass: Class<*>?,
+    dexFinder: DexFinder,
+): ((Context) -> Any)? =
+    runCatching {
+        val method =
+            codeViewerClass?.getDeclaredMethod("codeFontOf", DexFinder::class.java)
+                ?: return@runCatching null
+        method.invoke(null, dexFinder) as? ((Context) -> Any)
+    }.getOrNull()

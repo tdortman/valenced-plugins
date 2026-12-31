@@ -1,18 +1,36 @@
 package com.tdortman.shikicustomthemes
 
+import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
@@ -318,3 +336,171 @@ internal object CodeViewerZoom {
         return null
     }
 }
+
+private const val STYLE_BOLD = 1
+private const val STYLE_ITALIC = 2
+private const val STYLE_UNDERLINE = 4
+
+/**
+ * Opens a standalone modal code viewer dialog (matching `palmdevs.shiki-codeblocks`'s viewer)
+ * for JS-highlighted content such as View Raw message JSON, with pinch-to-zoom and wrap attached.
+ */
+internal fun showCustomCodeViewer(
+    activity: Activity,
+    payloadJson: String,
+    codeFont: ((Context) -> Any)?,
+) {
+    val payload = JSONObject(payloadJson)
+    val title = payload.optString("title", "Code").trim().ifEmpty { "Code" }
+    val content = payload.getString("content")
+    val fg = payload.optInt("fg", 0xFFE6EDF3.toInt())
+    val bg = payload.optInt("bg", 0xFF1E1F22.toInt())
+    val muted = withAlpha(fg, 0x99)
+
+    val dp = activity.resources.displayMetrics.density
+
+    fun px(value: Int) = (value * dp).toInt()
+
+    val highlighted =
+        SpannableStringBuilder(content).apply {
+            val spans = payload.optJSONArray("spans")
+            if (spans != null) {
+                var i = 0
+                while (i + 3 < spans.length()) {
+                    val start = spans.getInt(i)
+                    val end = spans.getInt(i + 1)
+                    val color = spans.getInt(i + 2)
+                    val style = spans.getInt(i + 3)
+                    i += 4
+                    if (start < 0 || end > length || start >= end) continue
+
+                    if (color != fg) {
+                        setSpan(
+                            ForegroundColorSpan(color),
+                            start,
+                            end,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                        )
+                    }
+                    val typefaceStyle =
+                        when (style and (STYLE_BOLD or STYLE_ITALIC)) {
+                            STYLE_BOLD -> Typeface.BOLD
+                            STYLE_ITALIC -> Typeface.ITALIC
+                            STYLE_BOLD or STYLE_ITALIC -> Typeface.BOLD_ITALIC
+                            else -> null
+                        }
+                    if (typefaceStyle != null) {
+                        setSpan(
+                            StyleSpan(typefaceStyle),
+                            start,
+                            end,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                        )
+                    }
+                    if (style and STYLE_UNDERLINE != 0) {
+                        setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }
+            codeFont?.let {
+                setSpan(it(activity), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+
+    val code =
+        TextView(activity).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = DEFAULT_TEXT_SIZE_SP
+            setTextColor(fg)
+            highlightColor = withAlpha(fg, 0x40)
+            setPadding(px(16), px(4), px(16), px(16))
+            setTextIsSelectable(true)
+            setText(highlighted, TextView.BufferType.SPANNABLE)
+        }
+
+    val header =
+        LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), px(8), px(4), 0)
+
+            addView(
+                TextView(activity).apply {
+                    text = title
+                    typeface = Typeface.MONOSPACE
+                    textSize = 12f
+                    setTextColor(muted)
+                },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+            )
+
+            addView(
+                TextView(activity).apply {
+                    text = "Copy"
+                    textSize = 14f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(fg)
+                    setPadding(px(12), px(8), px(12), px(8))
+                    setOnClickListener { copyText(activity, content) }
+                },
+            )
+        }
+
+    val card =
+        LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            background =
+                GradientDrawable().apply {
+                    setColor(bg)
+                    setStroke(px(1), withAlpha(fg, 0x22))
+                    cornerRadius = px(12).toFloat()
+                }
+            clipToOutline = true
+
+            addView(header)
+            addView(
+                ScrollView(activity).apply {
+                    addView(HorizontalScrollView(activity).apply { addView(code) })
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+        }
+
+    val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+    dialog.apply {
+        setContentView(
+            FrameLayout(activity).apply {
+                setPadding(px(16), px(24), px(16), px(24))
+                setOnClickListener { dialog.dismiss() }
+                addView(
+                    card,
+                    FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER),
+                )
+            },
+        )
+        setCanceledOnTouchOutside(true)
+        window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(MATCH_PARENT, WRAP_CONTENT)
+        }
+        show()
+    }
+    CodeViewerZoom.attach(dialog)
+}
+
+private fun copyText(
+    context: Context,
+    content: String,
+) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("Code", content))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun withAlpha(
+    color: Int,
+    alpha: Int,
+) = (color and 0x00FFFFFF) or (alpha shl 24)

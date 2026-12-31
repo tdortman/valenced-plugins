@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import {
+	buildNativeViewerPayload,
 	coalesceStyledRuns,
 	extractJsonPalette,
 	labelFromSourceName,
 	mergeIncludedTheme,
 	normaliseShikiTheme,
 	normaliseThemeUrl,
+	parseHexToArgb,
 	parseThemeJson,
 	patchShikiIndexJson,
 	stripJsonCommentsAndTrailingCommas,
@@ -238,5 +240,44 @@ describe('View Raw JSON syntax highlighting', () => {
 		expect(palette.styles.number.color).toBe('#D19A66')
 		expect(palette.styles.boolean.color).toBe('#D19A66')
 		expect(palette.styles.punct.color).toBe('#abb2bf')
+	})
+
+	it('parses hex colours into signed Android ARGB ints and encodes native viewer spans', () => {
+		expect(parseHexToArgb('#090909', 0)).toBe(0xff090909 | 0)
+		expect(parseHexToArgb('#abc', 0)).toBe(0xffaabbcc | 0)
+		expect(parseHexToArgb('#11223380', 0)).toBe(0x80112233 | 0)
+		expect(parseHexToArgb('invalid', 0xff123456)).toBe(0xff123456 | 0)
+
+		const json = '{"ok": true}'
+		const palette = extractJsonPalette(catppuccinLike, 'dark')
+		const runs = coalesceStyledRuns(tokenizeJson(json), palette)
+		const decoded = JSON.parse(
+			buildNativeViewerPayload('Message JSON', json, palette, runs),
+		) as {
+			title: string
+			content: string
+			fg: number
+			bg: number
+			spans: number[]
+		}
+
+		expect(decoded.title).toBe('Message JSON')
+		expect(decoded.content).toBe(json)
+		expect(decoded.bg).toBe(0xff1e1e2e | 0)
+		expect(decoded.fg).toBe(0xffcdd6f4 | 0)
+		expect(decoded.spans.length % 4).toBe(0)
+
+		const spanMap = new Map<string, { color: number; style: number }>()
+		for (let i = 0; i < decoded.spans.length; i += 4) {
+			const [start, end, color, style] = decoded.spans.slice(i, i + 4)
+			spanMap.set(json.slice(start, end), { color, style })
+		}
+		expect(spanMap.get('"ok"')).toEqual({ color: 0xff89b4fa | 0, style: 0 })
+		expect(spanMap.get('true')).toEqual({ color: 0xffcba6f7 | 0, style: 2 })
+
+		const plain = JSON.parse(
+			buildNativeViewerPayload('Message JSON', json, palette, null),
+		) as { spans: number[] }
+		expect(plain.spans).toEqual([])
 	})
 })

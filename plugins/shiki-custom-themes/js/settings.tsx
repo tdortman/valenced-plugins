@@ -163,8 +163,8 @@ export default function SettingsComponent({
 
 					<TableRowGroup title="View Raw">
 						<TableSwitchRow
-							label="Highlight View Raw JSON"
-							subLabel="Syntax-highlight the View Raw message JSON sheet with your active Shiki theme."
+							label="Highlight & zoom View Raw JSON"
+							subLabel="Open View Raw message JSON in the zoomable syntax-highlighted viewer using your active Shiki theme."
 							value={settings.highlightViewRaw}
 							onValueChange={highlightViewRaw =>
 								storage.set({ highlightViewRaw })

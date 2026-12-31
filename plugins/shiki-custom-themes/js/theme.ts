@@ -591,6 +591,61 @@ export function coalesceStyledRuns(
 	return runs
 }
 
+/**
+ * Parses `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` into a signed 32-bit Android ARGB int.
+ */
+export function parseHexToArgb(
+	hex: string | undefined,
+	fallback: number,
+): number {
+	if (!hex) return fallback | 0
+	let body = hex.trim().startsWith('#') ? hex.trim().slice(1) : ''
+	if (body.length === 3 || body.length === 4) {
+		body = body.replace(/./g, digit => digit + digit)
+	}
+	if (body.length === 6) body += 'ff'
+	if (body.length !== 8 || !/^[\da-f]+$/i.test(body)) return fallback | 0
+	return (
+		(Number.parseInt(body.slice(6), 16) << 24) |
+		Number.parseInt(body.slice(0, 6), 16)
+	)
+}
+
+/**
+ * Serialises highlighted runs into the flat `[start, end, argb, styleFlags]` JSON payload
+ * consumed by the native `com.tdortman.shiki.openViewer` dialog.
+ */
+export function buildNativeViewerPayload(
+	title: string,
+	content: string,
+	palette: JsonThemePalette,
+	runs: StyledRun[] | null,
+): string {
+	const fg = parseHexToArgb(palette.fg, 0xffe6edf3)
+	const bg = parseHexToArgb(palette.bg, 0xff1e1f22)
+	const spans: number[] = []
+
+	if (runs) {
+		let offset = 0
+		for (const run of runs) {
+			const end = offset + run.text.length
+			if (end > offset) {
+				const color = parseHexToArgb(run.style.color, fg)
+				const styleFlags =
+					(run.style.bold ? 1 : 0) |
+					(run.style.italic ? 2 : 0) |
+					(run.style.underline ? 4 : 0)
+				if (color !== fg || styleFlags !== 0) {
+					spans.push(offset, end, color, styleFlags)
+				}
+			}
+			offset = end
+		}
+	}
+
+	return JSON.stringify({ title, content, fg, bg, spans })
+}
+
 function validHex(value: string | undefined): string | undefined {
 	if (!value) return undefined
 	const trimmed = value.trim()
