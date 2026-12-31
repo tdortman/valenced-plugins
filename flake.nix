@@ -53,12 +53,32 @@
       devShells = forAllSystems (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = import nixpkgs {
+            inherit system;
+            config = {
+              allowUnfree = true;
+              android_sdk.accept_license = true;
+            };
+          };
+          androidSdk =
+            (pkgs.androidenv.composeAndroidPackages {
+              # Keep 36.0.0 for AGP 9.1.1's default buildToolsVersion (read-only SDK); dexJar picks 37.0.0's d8.
+              buildToolsVersions = [
+                "36.0.0"
+                "37.0.0"
+              ];
+              includeEmulator = false;
+              includeNDK = false;
+              includeSystemImages = false;
+              platformVersions = [ "36" ];
+            }).androidsdk;
+          androidSdkRoot = "${androidSdk}/libexec/android-sdk";
         in
         {
           default = pkgs.mkShell {
             packages = with pkgs; [
               android-tools
+              androidSdk
               biome
               bun
               jdk25
@@ -69,7 +89,10 @@
             ];
 
             env = {
+              ANDROID_HOME = androidSdkRoot;
+              ANDROID_SDK_ROOT = androidSdkRoot;
               BUN = nixpkgs.lib.getExe pkgs.bun;
+              GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdkRoot}/build-tools/37.0.0/aapt2";
               JAVA_HOME = pkgs.jdk25.home;
             };
           };
