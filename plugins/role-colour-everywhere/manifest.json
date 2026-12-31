@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.tdortman.role-colour-everywhere",
+	"name": "RoleColourEverywhere",
+	"description": "Displays users' top role colour in mentions, message box, typing indicators, member list headers, voice channels, reactions, polls, and optionally message text.",
+	"author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+	"icon": "PaintPaletteIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
