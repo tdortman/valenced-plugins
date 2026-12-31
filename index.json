@@ -81,11 +81,11 @@
     },
     "com.tdortman.shiki-custom-themes": {
       "name": "Shiki Custom Themes",
-      "description": "Load custom VS Code / Shiki JSON themes into Shiki Codeblocks and syntax-highlight View Raw message JSON.",
+      "description": "Load custom VS Code / Shiki JSON themes into Shiki Codeblocks, pinch-to-zoom & wrap code blocks, and highlight View Raw JSON.",
       "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.1"
+        "latest": "1.1.0"
       },
       "versions": {
         "1.0.0": {
@@ -108,6 +108,22 @@
           "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.shiki-custom-themes@1.0.1.zip",
           "sha256": "56ef1126242e833d7830070efb9c9c8ead72dd30fa4e80567c5085fec9219d25",
           "size": 6653,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=352.2"
+            },
+            "palmdevs.shiki-codeblocks": {
+              "version": ">=1 <2"
+            }
+          }
+        },
+        "1.1.0": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.shiki-custom-themes@1.1.0.zip",
+          "sha256": "59fd0f6612c3b7c27cc2449664734fa0345ab4c45119b2407033b7c8426ffb28",
+          "size": 20756,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
