@@ -1,0 +1,23 @@
+{
+	"format": 1,
+	"id": "com.tdortman.shiki-custom-themes",
+	"name": "Shiki Custom Themes",
+	"description": "Load custom VS Code / Shiki JSON themes into Shiki Codeblocks and syntax-highlight View Raw message JSON.",
+	"author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+	"icon": "PaintPaletteIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": ">=352.2"
+		},
+		"palmdevs.shiki-codeblocks": {
+			"version": ">=1 <2"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
