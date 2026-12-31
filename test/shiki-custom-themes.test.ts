@@ -198,4 +198,45 @@ describe('View Raw JSON syntax highlighting', () => {
 		expect(runs.map(r => r.text).join('')).toBe(json)
 		expect(runs.length).toBeLessThanOrEqual(tokens.length)
 	})
+
+	it('respects ancestor scope stacks and ignores legacy Atom > combinators like OneDarkPro', () => {
+		const oneDarkProRules = {
+			type: 'dark',
+			colors: {
+				'editor.background': '#090909',
+				'editor.foreground': '#abb2bf',
+			},
+			tokenColors: [
+				{ scope: 'string', settings: { foreground: '#89CA78' } },
+				{ scope: 'constant.numeric', settings: { foreground: '#D19A66' } },
+				{ scope: 'constant', settings: { foreground: '#D19A66' } },
+				{
+					scope: 'constant.character.escape',
+					settings: { foreground: '#2BBAC5' },
+				},
+				{
+					scope:
+						'source.json meta.structure.dictionary.json > constant.language.json',
+					settings: { foreground: '#2BBAC5' },
+				},
+				{
+					scope: 'support.type.property-name.json',
+					settings: { foreground: '#EF596F' },
+				},
+				{
+					scope: 'support.type.property-name.json punctuation',
+					settings: { foreground: '#EF596F' },
+				},
+			],
+		}
+
+		const palette = extractJsonPalette(oneDarkProRules, 'dark')
+		expect(palette.bg).toBe('#090909')
+		expect(palette.fg).toBe('#abb2bf')
+		expect(palette.styles.key.color).toBe('#EF596F')
+		expect(palette.styles.string.color).toBe('#89CA78')
+		expect(palette.styles.number.color).toBe('#D19A66')
+		expect(palette.styles.boolean.color).toBe('#D19A66')
+		expect(palette.styles.punct.color).toBe('#abb2bf')
+	})
 })

@@ -33,7 +33,7 @@ export interface NormalisedShikiTheme {
 	[key: string]: unknown
 }
 
-export type JsonTokenKind = keyof typeof ScopeCandidates | 'plain'
+export type JsonTokenKind = keyof typeof ScopeStacks | 'plain'
 
 export interface JsonStyle {
 	color?: string
@@ -328,21 +328,42 @@ interface RawTokenRule {
 	}
 }
 
-const ScopeCandidates = {
+const ScopeStacks = {
 	key: [
+		'source.json',
+		'meta.structure.dictionary.json',
+		'string.json',
 		'support.type.property-name.json',
-		'meta.structure.dictionary.key.json',
-		'entity.name.tag.json',
+	],
+	string: [
+		'source.json',
+		'meta.structure.dictionary.json',
+		'meta.structure.dictionary.value.json',
 		'string.quoted.double.json',
 	],
-	string: ['string.quoted.double.json', 'string.quoted.double', 'string'],
-	escape: ['constant.character.escape.json', 'constant.character.escape'],
-	number: ['constant.numeric.json', 'constant.numeric'],
-	boolean: ['constant.language.json', 'constant.language'],
+	escape: [
+		'source.json',
+		'meta.structure.dictionary.json',
+		'meta.structure.dictionary.value.json',
+		'string.quoted.double.json',
+		'constant.character.escape.json',
+	],
+	number: [
+		'source.json',
+		'meta.structure.dictionary.json',
+		'meta.structure.dictionary.value.json',
+		'constant.numeric.json',
+	],
+	boolean: [
+		'source.json',
+		'meta.structure.dictionary.json',
+		'meta.structure.dictionary.value.json',
+		'constant.language.json',
+	],
 	punct: [
-		'punctuation.separator.dictionary.key-value.json',
+		'source.json',
+		'meta.structure.dictionary.json',
 		'punctuation.definition.dictionary.begin.json',
-		'punctuation',
 	],
 } as const
 
@@ -400,7 +421,7 @@ export function extractJsonPalette(
 
 	const rules = collectTokenRules(theme)
 	const resolve = (kind: Exclude<JsonTokenKind, 'plain'>): JsonStyle => {
-		const matched = matchBestRule(rules, ScopeCandidates[kind])
+		const matched = matchScopeStack(rules, ScopeStacks[kind])
 		return {
 			color: matched.color ?? fg,
 			...(matched.bold ? { bold: true } : {}),
@@ -409,24 +430,14 @@ export function extractJsonPalette(
 		}
 	}
 
-	const stringStyle = resolve('string')
-	const escapeMatched = matchBestRule(rules, ScopeCandidates.escape)
-
 	return {
 		fg,
 		bg,
 		styles: {
 			plain: { color: fg },
 			key: resolve('key'),
-			string: stringStyle,
-			escape: escapeMatched.color
-				? {
-						color: escapeMatched.color,
-						...(escapeMatched.bold ? { bold: true } : {}),
-						...(escapeMatched.italic ? { italic: true } : {}),
-						...(escapeMatched.underline ? { underline: true } : {}),
-					}
-				: stringStyle,
+			string: resolve('string'),
+			escape: resolve('escape'),
 			number: resolve('number'),
 			boolean: resolve('boolean'),
 			punct: resolve('punct'),
@@ -625,12 +636,53 @@ function findGlobalRuleStyle(theme: Record<string, unknown>): {
 	return {}
 }
 
-function matchBestRule(
+function scopeMatches(scope: string, selector: string): boolean {
+	return scope === selector || scope.startsWith(`${selector}.`)
+}
+
+/**
+ * Matches a TextMate selector (with optional space-separated ancestor scopes) against a token's
+ * scope stack, matching `vscode-textmate` semantics: every ancestor must match an earlier scope
+ * in order, so legacy Atom `>` selectors and unrelated ancestor rules never false-match.
+ */
+function scoreSelectorAgainstStack(
+	rawSelector: string,
+	stack: readonly string[],
+): number {
+	const parts = rawSelector.trim().split(/\s+/).filter(Boolean)
+	if (!parts.length) return -1
+
+	const leafSelector = parts[parts.length - 1]
+	let best = -1
+
+	for (let leafIdx = stack.length - 1; leafIdx >= 0; leafIdx--) {
+		if (!scopeMatches(stack[leafIdx], leafSelector)) continue
+
+		// Walk ancestor selectors backwards against earlier scopes in the stack.
+		let stackIdx = leafIdx - 1
+		let partIdx = parts.length - 2
+		while (partIdx >= 0 && stackIdx >= 0) {
+			if (scopeMatches(stack[stackIdx], parts[partIdx])) partIdx--
+			stackIdx--
+		}
+		if (partIdx >= 0) continue
+
+		// Deeper stack scope > longer leaf prefix > more ancestor parts (matches vscode-textmate).
+		const score = leafIdx * 10_000 + leafSelector.length * 16 + parts.length
+		if (score > best) best = score
+	}
+
+	return best
+}
+
+function matchScopeStack(
 	rules: RawTokenRule[],
-	candidateScopes: readonly string[],
+	stack: readonly string[],
 ): JsonStyle {
-	let bestScore = -1
-	let bestStyle: JsonStyle = {}
+	let bestColorScore = -1
+	let bestColor: string | undefined
+	let bestFontScore = -1
+	let bestFontStyle: string | undefined
 
 	for (const rule of rules) {
 		if (
@@ -645,39 +697,35 @@ function matchBestRule(
 			: rule.scope.split(',').map(s => s.trim())
 
 		let ruleScore = -1
-		for (const rawSelector of scopes) {
-			// For descendant selectors like `source.json string.quoted`, evaluate the rightmost target scope.
-			const selector = rawSelector.trim().split(/\s+/).pop() ?? ''
-			if (!selector) continue
-			for (let ci = 0; ci < candidateScopes.length; ci++) {
-				const target = candidateScopes[ci]
-				if (target === selector || target.startsWith(`${selector}.`)) {
-					// Prefer more specific scope prefixes and earlier candidate scopes.
-					const score = selector.length * 16 + (candidateScopes.length - ci)
-					if (score > ruleScore) ruleScore = score
-				}
-			}
+		for (const selector of scopes) {
+			const score = scoreSelectorAgainstStack(selector, stack)
+			if (score > ruleScore) ruleScore = score
+		}
+		if (ruleScore < 0) continue
+
+		const color = validHex(rule.settings.foreground)
+		if (color && ruleScore >= bestColorScore) {
+			bestColorScore = ruleScore
+			bestColor = color
 		}
 
-		if (ruleScore >= bestScore && ruleScore >= 0) {
-			const color = validHex(rule.settings.foreground)
-			const fontStyle =
-				typeof rule.settings.fontStyle === 'string'
-					? rule.settings.fontStyle
-					: undefined
-			if (color || fontStyle !== undefined) {
-				bestScore = ruleScore
-				bestStyle = {
-					color: color ?? bestStyle.color,
-					bold: fontStyle ? /\bbold\b/i.test(fontStyle) : bestStyle.bold,
-					italic: fontStyle ? /\bitalic\b/i.test(fontStyle) : bestStyle.italic,
-					underline: fontStyle
-						? /\bunderline\b/i.test(fontStyle)
-						: bestStyle.underline,
-				}
-			}
+		if (
+			typeof rule.settings.fontStyle === 'string' &&
+			ruleScore >= bestFontScore
+		) {
+			bestFontScore = ruleScore
+			bestFontStyle = rule.settings.fontStyle
 		}
 	}
 
-	return bestStyle
+	return {
+		color: bestColor,
+		...(bestFontStyle && /\bbold\b/i.test(bestFontStyle) ? { bold: true } : {}),
+		...(bestFontStyle && /\bitalic\b/i.test(bestFontStyle)
+			? { italic: true }
+			: {}),
+		...(bestFontStyle && /\bunderline\b/i.test(bestFontStyle)
+			? { underline: true }
+			: {}),
+	}
 }
