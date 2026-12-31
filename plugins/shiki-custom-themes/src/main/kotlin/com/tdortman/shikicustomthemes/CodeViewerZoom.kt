@@ -131,6 +131,7 @@ internal object CodeViewerZoom {
             if (!wrapped) return
             val targetWidth = hScrollView.width.takeIf { it > 0 } ?: card?.width ?: 0
             if (targetWidth > 0 && codeView.maxWidth != targetWidth) {
+                codeView.setHorizontallyScrolling(false)
                 codeView.maxWidth = targetWidth
                 codeView.requestLayout()
             }

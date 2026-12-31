@@ -5,7 +5,7 @@
 	"description": "Load custom VS Code / Shiki JSON themes into Shiki Codeblocks, pinch-to-zoom & wrap code blocks, and highlight View Raw JSON.",
 	"author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
 	"icon": "PaintPaletteIcon",
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"

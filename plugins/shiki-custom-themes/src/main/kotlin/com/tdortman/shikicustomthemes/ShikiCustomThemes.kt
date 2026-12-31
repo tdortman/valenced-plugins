@@ -6,6 +6,7 @@ import android.app.Dialog
 import app.valenced.plugins.plugin
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
+import java.lang.reflect.Modifier
 
 private const val SHIKI_CODE_VIEWER_CLASS =
     "me.palmdevs.valenced.shikicodeblocks.CodeViewerKt"
@@ -19,7 +20,7 @@ private const val SHIKI_CODE_VIEWER_CLASS =
 @Suppress("UNUSED")
 val shikiCustomThemes =
     plugin {
-        val inShowCodeViewer = ThreadLocal<Boolean>()
+        val showViewerDepth = ThreadLocal<Int>()
         var unhooks = emptyList<XC_MethodHook.Unhook>()
 
         start {
@@ -34,23 +35,27 @@ val shikiCustomThemes =
                     log.w("Shiki CodeViewerKt not found; code viewer zoom disabled: ${it.message}")
                 }.getOrNull() ?: return@start
 
+            // Match only the top-level `showCodeViewer` entry point, never local helpers like `showCodeViewer$px`.
             val showMethods =
                 codeViewerClass.declaredMethods.filter {
-                    it.name == "showCodeViewer" || it.name.startsWith("showCodeViewer$")
+                    it.name == "showCodeViewer" &&
+                        Modifier.isPublic(it.modifiers) &&
+                        Modifier.isStatic(it.modifiers)
                 }
             if (showMethods.isEmpty()) {
-                log.w("No showCodeViewer method found on $SHIKI_CODE_VIEWER_CLASS")
+                log.w("No public static showCodeViewer method found on $SHIKI_CODE_VIEWER_CLASS")
                 return@start
             }
 
             val scopeHook =
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
-                        inShowCodeViewer.set(true)
+                        showViewerDepth.set((showViewerDepth.get() ?: 0) + 1)
                     }
 
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        inShowCodeViewer.set(false)
+                        val next = (showViewerDepth.get() ?: 1) - 1
+                        if (next <= 0) showViewerDepth.remove() else showViewerDepth.set(next)
                     }
                 }
 
@@ -58,7 +63,7 @@ val shikiCustomThemes =
             val dialogHook =
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        if (inShowCodeViewer.get() != true) return
+                        if ((showViewerDepth.get() ?: 0) <= 0) return
                         val dialog = param.thisObject as? Dialog ?: return
                         runCatching {
                             CodeViewerZoom.attach(dialog)
@@ -75,12 +80,13 @@ val shikiCustomThemes =
                     }
                     add(XposedBridge.hookMethod(dialogShowMethod, dialogHook))
                 }
+            log.i("Hooked Shiki code viewer (${showMethods.size} method(s))")
         }
 
         stop {
             for (unhook in unhooks) unhook.unhook()
             unhooks = emptyList()
-            inShowCodeViewer.remove()
+            showViewerDepth.remove()
             CodeViewerZoom.resetSessionState()
         }
     }
