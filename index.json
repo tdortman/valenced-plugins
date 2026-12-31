@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "name": "tdortman's Valenced Plugins",
+  "description": "External plugins for Valenced",
+  "plugins": {
+    "com.tdortman.local-fonts": {
+      "name": "Local Fonts",
+      "description": "Pick local static or variable .ttf / .otf files (or your system font) for Discord's normal and monospace fonts.",
+      "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+      "icon": "TextIcon",
+      "channels": {
+        "latest": "1.1.0"
+      },
+      "versions": {
+        "1.1.0": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.local-fonts@1.1.0.zip",
+          "sha256": "537ce8798ac57eb3cad237095459669ab60bb403f77b652a4b97fdb7fc818767",
+          "size": 4156,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.themes": {
+              "version": ">=1 <2"
+            },
+            "valenced.settings.themes": {}
+          }
+        }
+      }
+    },
+    "com.tdortman.no-reply-mention": {
+      "name": "NoReplyMention",
+      "description": "Disables reply pings by default, with optional user and role exceptions.",
+      "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+      "icon": "AtIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.no-reply-mention@1.0.0.zip",
+          "sha256": "a892923dc17bf365d2b4955e610a2bf627712e8b5f9c1059c0e999dd16f9d34d",
+          "size": 1753,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
+    "com.tdortman.role-colour-everywhere": {
+      "name": "RoleColourEverywhere",
+      "description": "Displays users' top role colour in mentions, message box, typing indicators, member list headers, voice channels, reactions, polls, and optionally message text.",
+      "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.role-colour-everywhere@1.0.0.zip",
+          "sha256": "4304688f6c6c8bd707a1fdf9e3c9167110cf3de0888fc0b85d3dafcc2cd74a9a",
+          "size": 6155,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    }
+  }
+}
