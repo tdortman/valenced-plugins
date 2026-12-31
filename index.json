@@ -85,13 +85,29 @@
       "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       },
       "versions": {
         "1.0.0": {
           "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.shiki-custom-themes@1.0.0.zip",
           "sha256": "ba3a95aedced9bd0e79609d944d3eb1e51af4ee5d911c9c0ecab44f4e9cf3b1d",
           "size": 6636,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=352.2"
+            },
+            "palmdevs.shiki-codeblocks": {
+              "version": ">=1 <2"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.shiki-custom-themes@1.0.1.zip",
+          "sha256": "56ef1126242e833d7830070efb9c9c8ead72dd30fa4e80567c5085fec9219d25",
+          "size": 6653,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
