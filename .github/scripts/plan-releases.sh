@@ -7,4 +7,4 @@ set -euo pipefail
 
 bun run plan-releases --pool "$POOL_CHECKOUT/pool" --out "$PLAN"
 
-echo "count=$(jq 'length' "$PLAN")" >> "$GITHUB_OUTPUT"
+echo "count=$(jq 'length' "$PLAN")" >>"$GITHUB_OUTPUT"
