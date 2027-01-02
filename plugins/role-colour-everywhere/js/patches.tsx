@@ -153,8 +153,12 @@ function getMemberColour(guildId?: string, userId?: string): string | null {
 function getComposerUsers(
 	channel: BasicChannel,
 	guildId: string,
+	missing: ReadonlySet<string>,
 	optionValueParser?: OptionValueParserModule,
-): HighlightUser[] {
+	capturedUsers?: readonly HighlightUser[],
+): readonly HighlightUser[] {
+	if (capturedUsers?.length) return capturedUsers
+
 	const fromParser = optionValueParser?.getUsers?.(channel)
 	if (fromParser?.length) return fromParser
 
@@ -165,9 +169,32 @@ function getComposerUsers(
 		if (!member?.userId) continue
 		const user = userStore?.getUser?.(member.userId)
 		const tag = user?.tag ?? user?.username
-		if (tag) out.push({ id: member.userId, text: tag })
+		if (!tag) continue
+		const hash = tag.indexOf('#')
+		const base = hash > 0 ? tag.slice(0, hash) : tag
+		if (missing.has(tag) || missing.has(base)) {
+			out.push({ id: member.userId, text: tag })
+		}
 	}
 	return out
+}
+
+function isCachedComposerUserValid(
+	guildId: string,
+	userId: string,
+	raw: string,
+): boolean {
+	const member = getMember(guildId, userId)
+	if (!member) return false
+	const userStore = Stores.UserStore as UserStore | undefined
+	const user = userStore?.getUser?.(userId)
+	if (!user) return true
+	return (
+		user.tag === raw ||
+		user.username === raw ||
+		user.globalName === raw ||
+		member.nick === raw
+	)
 }
 
 function patchComponentExport<P>(
@@ -304,11 +331,45 @@ export function installPatches(
 
 	// 1b. Message box (chat input) @user mention highlighting.
 	let optionValueParser: OptionValueParserModule | undefined
+	let capturingUsers = false
+	let capturedUsers: readonly HighlightUser[] | undefined
+	const guildNameCache = new Map<string, Map<string, string>>()
+	const nativeColourCache = new Map<string, number | null>()
+
+	const getGuildNameCache = (guildId: string): Map<string, string> => {
+		let cache = guildNameCache.get(guildId)
+		if (!cache) {
+			if (guildNameCache.size >= 16) {
+				const oldest = guildNameCache.keys().next().value
+				if (oldest !== undefined) guildNameCache.delete(oldest)
+			}
+			cache = new Map<string, string>()
+			guildNameCache.set(guildId, cache)
+		}
+		return cache
+	}
+
+	cleanup(() => {
+		guildNameCache.clear()
+		nativeColourCache.clear()
+		capturedUsers = undefined
+	})
+
 	cleanup(
 		getModuleWithImportedPath<OptionValueParserModule>(
 			'modules/chat_input/native/ApplicationCommandOptionValueParser.tsx',
 			mod => {
 				optionValueParser = mod
+				if (typeof mod?.getUsers === 'function') {
+					cleanup(
+						after(mod as Required<OptionValueParserModule>, 'getUsers', res => {
+							if (capturingUsers && Array.isArray(res)) {
+								capturedUsers = res
+							}
+							return res
+						}),
+					)
+				}
 			},
 		),
 		// modules/chat_input/native/ChatInputCommandOptionParser.tsx
@@ -323,11 +384,22 @@ export function installPatches(
 						mod,
 						'getUsernameHighlightNodes',
 						function (args: [BasicChannel, string], orig) {
-							const result = Reflect.apply(
-								orig,
-								this,
-								args,
-							) as ChatInputHighlightNode[]
+							const prevCapturing = capturingUsers
+							capturingUsers = true
+							capturedUsers = undefined
+							let result: ChatInputHighlightNode[]
+							let captured: readonly HighlightUser[] | undefined
+							try {
+								result = Reflect.apply(
+									orig,
+									this,
+									args,
+								) as ChatInputHighlightNode[]
+								captured = capturedUsers
+							} finally {
+								capturingUsers = prevCapturing
+								capturedUsers = undefined
+							}
 							try {
 								const [channel, text] = args
 								if (
@@ -344,17 +416,23 @@ export function installPatches(
 									channel?.guild_id ?? channel?.getGuildId?.() ?? undefined
 								if (!guildId) return result
 
-								const users = getComposerUsers(
-									channel,
-									guildId,
-									optionValueParser,
-								)
+								const nameCache = getGuildNameCache(guildId)
 								return annotateComposerUserMentions(
 									result,
 									text,
 									guildId,
-									users,
+									missing =>
+										getComposerUsers(
+											channel,
+											guildId,
+											missing,
+											optionValueParser,
+											captured,
+										),
 									memberLookup,
+									nameCache,
+									(userId, raw) =>
+										isCachedComposerUserValid(guildId, userId, raw),
 								)
 							} catch (e) {
 								report('getUsernameHighlightNodes', e)
@@ -375,8 +453,15 @@ export function installPatches(
 				const userHighlightType =
 					mod.ChatInputNodeType?.USER_HIGHLIGHT ?? UserHighlightNodeType
 				const resolveNativeColour = (hex: string): number | null => {
+					if (nativeColourCache.has(hex)) {
+						return nativeColourCache.get(hex) ?? null
+					}
 					const processed = processColor(hex)
-					return typeof processed === 'number' ? processed : hexToArgb(hex)
+					const resolved =
+						typeof processed === 'number' ? processed : hexToArgb(hex)
+					if (nativeColourCache.size >= 256) nativeColourCache.clear()
+					nativeColourCache.set(hex, resolved)
+					return resolved
 				}
 
 				cleanup(

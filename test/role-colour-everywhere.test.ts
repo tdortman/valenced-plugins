@@ -342,4 +342,82 @@ describe('RoleColourEverywhere composer mentions', () => {
 		// Non-USER_HIGHLIGHT nodes are untouched.
 		expect(styled[3]).toBe(parsed[3])
 	})
+
+	it('caches resolved mention usernames so repeated parses skip scanning guild users, and invalidates stale entries', () => {
+		const cache = new Map<string, string>()
+		let getUsersCalls = 0
+		const users = [
+			{ id: 'u1', text: 'alice#0' },
+			{ id: 'u2', text: 'bob#1234' },
+		]
+		const lazyUsers = () => {
+			getUsersCalls++
+			return users
+		}
+
+		let validId = 'u1'
+		const first = annotateComposerUserMentions(
+			[{ location: 0, length: 6 }],
+			'@alice hello',
+			'g1',
+			lazyUsers,
+			members,
+			cache,
+			id => id === validId,
+		)
+		expect(first[0].data).toEqual({ colour: '#ff0000' })
+		expect(getUsersCalls).toBe(1)
+		expect(cache.get('alice')).toBe('u1')
+
+		// Subsequent keystrokes resolve from cache without touching the guild user list.
+		const second = annotateComposerUserMentions(
+			[{ location: 0, length: 6 }],
+			'@alice hello world',
+			'g1',
+			lazyUsers,
+			members,
+			cache,
+			id => id === validId,
+		)
+		expect(second[0].data).toEqual({ colour: '#ff0000' })
+		expect(getUsersCalls).toBe(1)
+
+		// When a cached entry becomes invalid (e.g. rename), it re-resolves from the user source.
+		validId = 'u2'
+		const refreshed = annotateComposerUserMentions(
+			[{ location: 0, length: 6 }],
+			'@alice hello',
+			'g1',
+			() => {
+				getUsersCalls++
+				return [{ id: 'u2', text: 'alice#0' }]
+			},
+			members,
+			cache,
+			id => id === validId,
+		)
+		expect(refreshed[0].data).toEqual({ colour: '#00ff00' })
+		expect(getUsersCalls).toBe(2)
+		expect(cache.get('alice')).toBe('u2')
+	})
+
+	it('prefers exact tag match over legacy base-name match and handles both in one message', () => {
+		const text = '@bob#1234 and @bob'
+		const users = [
+			{ id: 'u2', text: 'bob#1234' },
+			{ id: 'u1', text: 'bob' },
+		]
+		const annotated = annotateComposerUserMentions(
+			[
+				{ location: 0, length: 9 },
+				{ location: 14, length: 4 },
+			],
+			text,
+			'g1',
+			users,
+			members,
+		)
+		expect(annotated[0].data).toEqual({ colour: '#00ff00' })
+		expect(annotated[1].data).toEqual({ colour: '#ff0000' })
+	})
 })
