@@ -3,8 +3,13 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { ToastActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
 import { ScrollView } from 'react-native'
-import { formatAxesSummary } from './fonts'
-import { clearFontCut, setFontCutFromPicker, setUseSystemSans } from './index'
+import { formatAxesSummary, formatScaleSummary } from './fonts'
+import {
+	clearFontCut,
+	setFontCutFromPicker,
+	setMatchDiscordSize,
+	setUseSystemSans,
+} from './index'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 import type { ComponentProps } from 'react'
 import type {
@@ -40,6 +45,7 @@ function RoleSection({
 	title,
 	description,
 	fontSet,
+	matchDiscordSize,
 	useSystem,
 	onToggleSystem,
 }: {
@@ -47,6 +53,7 @@ function RoleSection({
 	title: string
 	description: string
 	fontSet: RoleFontSet
+	matchDiscordSize: boolean
 	useSystem?: boolean
 	onToggleSystem?: (enabled: boolean) => void
 }) {
@@ -94,12 +101,14 @@ function RoleSection({
 			{!useSystem &&
 				Cuts.map(([cut, label, hint]) => {
 					const entry = fontSet[cut]
+					const parts = entry ? [entry.name] : []
 					const axesSummary = formatAxesSummary(entry?.axes)
-					const subLabel = entry
-						? axesSummary
-							? `${entry.name} · ${axesSummary}`
-							: entry.name
-						: hint
+					if (axesSummary) parts.push(axesSummary)
+					const scaleSummary = matchDiscordSize
+						? formatScaleSummary(entry?.normalizedScale)
+						: null
+					if (scaleSummary) parts.push(scaleSummary)
+					const subLabel = entry ? parts.join(' · ') : hint
 					return (
 						<TableRow
 							key={cut}
@@ -128,8 +137,9 @@ function RoleSection({
 export default function SettingsComponent({
 	api: { jsonStorage: storage },
 }: SettingsProps) {
-	const { Stack, TableRow, TableRowGroup } = Design
+	const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
 	const settings = storage.use()
+	const matchDiscordSize = settings?.matchDiscordSize ?? true
 
 	const toggleSystemSans = (enabled: boolean) => {
 		setUseSystemSans(enabled)
@@ -138,6 +148,19 @@ export default function SettingsComponent({
 					'Font saved. Select it in Themes → Fonts and reload Discord.',
 					'success',
 				),
+			)
+			.catch(error => {
+				showToast(
+					error instanceof Error ? error.message : String(error),
+					'critical',
+				)
+			})
+	}
+
+	const toggleMatchDiscordSize = (enabled: boolean) => {
+		setMatchDiscordSize(enabled)
+			.then(() =>
+				showToast('Size matching updated. Reload Discord to apply.', 'success'),
 			)
 			.catch(error => {
 				showToast(
@@ -157,6 +180,12 @@ export default function SettingsComponent({
 							label="How to apply"
 							subLabel="Configure your normal and monospace fonts below, then select the Local Fonts pack under Settings → Valenced → Themes → Fonts and reload Discord."
 						/>
+						<TableSwitchRow
+							label="Match Discord font size"
+							subLabel="Auto-scales local fonts to match Discord's default height so larger fonts like Inter don't look oversized."
+							value={matchDiscordSize}
+							onValueChange={toggleMatchDiscordSize}
+						/>
 					</TableRowGroup>
 
 					<RoleSection
@@ -164,6 +193,7 @@ export default function SettingsComponent({
 						title="Normal font (Sans serif)"
 						description="Overrides Discord's main UI font (ggsans)."
 						fontSet={settings?.sans ?? {}}
+						matchDiscordSize={matchDiscordSize}
 						useSystem={Boolean(settings?.useSystemSans)}
 						onToggleSystem={toggleSystemSans}
 					/>
@@ -173,6 +203,7 @@ export default function SettingsComponent({
 						title="Monospace font"
 						description="Overrides Discord's code and inline code font (ggmono / SourceCodePro)."
 						fontSet={settings?.mono ?? {}}
+						matchDiscordSize={matchDiscordSize}
 					/>
 				</Stack>
 			</ScrollView>

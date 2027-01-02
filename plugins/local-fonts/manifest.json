@@ -5,7 +5,7 @@
 	"description": "Pick local static or variable .ttf / .otf files (or your system font) for Discord's normal and monospace fonts.",
 	"author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
 	"icon": "TextIcon",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"

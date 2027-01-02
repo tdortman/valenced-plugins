@@ -1,9 +1,12 @@
 import { FileModule } from '@valenced/discord/native'
+import { exists } from '@valenced/modules/native/fs'
 import { TurboModuleRegistry } from 'react-native'
 import {
 	decodeBase64,
+	encodeBase64,
 	fontExtensionOf,
 	isSupportedFontFile,
+	normalizeFontSize,
 	parseFontAxes,
 	uriToFilePath,
 } from './fonts'
@@ -43,23 +46,80 @@ function isCanceled(error: unknown): boolean {
 	)
 }
 
-async function detectVariableAxes(path: string): Promise<FontAxes | undefined> {
+async function readFontBytes(path: string): Promise<Uint8Array | null> {
 	try {
 		const encoded = await FileModule.readFile(path, 'base64')
-		return parseFontAxes(decodeBase64(encoded)) ?? undefined
+		return decodeBase64(encoded)
 	} catch {
-		return undefined
+		return null
+	}
+}
+
+async function writeNormalizedCopy(
+	bytes: Uint8Array,
+	role: FontRoleKey,
+	cut: FontCut,
+	fileName: string,
+): Promise<{ normalizedPath?: string; normalizedScale: number }> {
+	const normalized = normalizeFontSize(bytes, role)
+	if (!normalized) return { normalizedScale: 1 }
+
+	const ext = fontExtensionOf(fileName)
+	const outName = `local-fonts-${role}-${cut}-norm-${Date.now()}${ext}`
+	const written = await FileModule.writeFile(
+		'documents',
+		outName,
+		encodeBase64(normalized.bytes),
+		'base64',
+	)
+	return {
+		normalizedPath: uriToFilePath(written),
+		normalizedScale: normalized.scale,
+	}
+}
+
+/**
+ * Ensures an existing font entry has a size-matched copy on disk when needed.
+ * Returns the original entry unchanged if already checked and present.
+ */
+export async function ensureNormalizedFontEntry(
+	role: FontRoleKey,
+	cut: FontCut,
+	entry: FontFileEntry,
+): Promise<FontFileEntry> {
+	if (entry.normalizedScale !== undefined) {
+		if (!entry.normalizedPath || (await exists(entry.normalizedPath))) {
+			return entry
+		}
+	}
+
+	const bytes = await readFontBytes(entry.path)
+	if (!bytes) return entry
+
+	try {
+		const result = await writeNormalizedCopy(bytes, role, cut, entry.name)
+		const { normalizedPath: _prevPath, ...base } = entry
+		return {
+			...base,
+			...(result.normalizedPath
+				? { normalizedPath: result.normalizedPath }
+				: {}),
+			normalizedScale: result.normalizedScale,
+		}
+	} catch {
+		return entry
 	}
 }
 
 /**
  * Opens Android's system file picker for a `.ttf`/`.otf` file, copies it into Discord's persistent documents directory,
- * and inspects its OpenType `fvar` table to auto-detect variable font axes.
+ * inspects its OpenType `fvar` table for variable axes, and optionally writes a size-matched copy.
  * Returns `null` if the user cancels.
  */
 export async function pickLocalFontFile(
 	role: FontRoleKey,
 	cut: FontCut,
+	matchDiscordSize = true,
 ): Promise<FontFileEntry | null> {
 	const picker =
 		TurboModuleRegistry.get<NativeDocumentPickerModule>('RNDocumentPicker')
@@ -99,11 +159,28 @@ export async function pickLocalFontFile(
 	}
 
 	const path = uriToFilePath(copy.localUri)
-	const axes = await detectVariableAxes(path)
+	const bytes = await readFontBytes(path)
+	const axes: FontAxes | undefined = bytes
+		? (parseFontAxes(bytes) ?? undefined)
+		: undefined
+
+	let normalizedPath: string | undefined
+	let normalizedScale: number | undefined
+	if (matchDiscordSize && bytes) {
+		try {
+			const result = await writeNormalizedCopy(bytes, role, cut, originalName)
+			normalizedPath = result.normalizedPath
+			normalizedScale = result.normalizedScale
+		} catch {
+			// Fall back to the original font file if writing the scaled copy fails.
+		}
+	}
 
 	return {
 		name: originalName,
 		path,
 		...(axes ? { axes } : {}),
+		...(normalizedPath ? { normalizedPath } : {}),
+		...(normalizedScale !== undefined ? { normalizedScale } : {}),
 	}
 }

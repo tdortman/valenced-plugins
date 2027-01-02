@@ -3,12 +3,18 @@ import {
 	buildCombinedFontPack,
 	buildMonoFamilies,
 	buildSansFamilies,
+	computeNormalizedUnitsPerEm,
 	decodeBase64,
 	displayFontName,
+	encodeBase64,
 	fontExtensionOf,
 	formatAxesSummary,
+	formatScaleSummary,
 	isSupportedFontFile,
+	normalizeFontSize,
 	parseFontAxes,
+	parseFontMetrics,
+	patchFontUnitsPerEm,
 	uriToFilePath,
 } from '../plugins/local-fonts/js/fonts'
 
@@ -54,6 +60,92 @@ function makeSfntWithFvar(
 	}
 
 	return bytes
+}
+
+function makeSfntWithMetrics(options: {
+	sfntVersion?: number
+	unitsPerEm: number
+	os2Version?: number
+	xHeight?: number
+	capHeight?: number
+	axes?: Array<{ tag: string; min: number; def: number; max: number }>
+}): Uint8Array {
+	const sfntVersion = options.sfntVersion ?? 0x00010000
+	const hasOs2 = options.os2Version !== undefined
+	const hasFvar = (options.axes?.length ?? 0) > 0
+
+	const tables: Array<{ tag: number; data: Uint8Array }> = []
+
+	// 'head' table (54 bytes)
+	const head = new Uint8Array(54)
+	const headView = new DataView(head.buffer)
+	headView.setUint32(12, 0x5f0f3cf5, false) // magicNumber
+	headView.setUint16(18, options.unitsPerEm, false)
+	tables.push({ tag: 0x68656164, data: head })
+
+	if (hasOs2) {
+		const os2Len = (options.os2Version ?? 0) >= 2 ? 96 : 78
+		const os2 = new Uint8Array(os2Len)
+		const os2View = new DataView(os2.buffer)
+		os2View.setUint16(0, options.os2Version ?? 0, false)
+		if (os2Len >= 90) {
+			os2View.setInt16(86, options.xHeight ?? 0, false)
+			os2View.setInt16(88, options.capHeight ?? 0, false)
+		}
+		tables.push({ tag: 0x4f532f32, data: os2 })
+	}
+
+	if (hasFvar && options.axes) {
+		const fvar = new Uint8Array(16 + options.axes.length * 20)
+		const fvarView = new DataView(fvar.buffer)
+		fvarView.setUint16(0, 1, false)
+		fvarView.setUint16(4, 16, false)
+		fvarView.setUint16(8, options.axes.length, false)
+		fvarView.setUint16(10, 20, false)
+		options.axes.forEach((axis, index) => {
+			const pos = 16 + index * 20
+			for (let j = 0; j < 4; j++) fvar[pos + j] = axis.tag.charCodeAt(j)
+			fvarView.setInt32(pos + 4, Math.round(axis.min * 65536), false)
+			fvarView.setInt32(pos + 8, Math.round(axis.def * 65536), false)
+			fvarView.setInt32(pos + 12, Math.round(axis.max * 65536), false)
+		})
+		tables.push({ tag: 0x66766172, data: fvar })
+	}
+
+	let totalLen = 12 + tables.length * 16
+	const offsets: number[] = []
+	for (const table of tables) {
+		offsets.push(totalLen)
+		totalLen += (table.data.length + 3) & ~3
+	}
+
+	const bytes = new Uint8Array(totalLen)
+	const view = new DataView(bytes.buffer)
+	view.setUint32(0, sfntVersion, false)
+	view.setUint16(4, tables.length, false)
+
+	tables.forEach((table, i) => {
+		const rec = 12 + i * 16
+		view.setUint32(rec, table.tag, false)
+		view.setUint32(rec + 8, offsets[i], false)
+		view.setUint32(rec + 12, table.data.length, false)
+		bytes.set(table.data, offsets[i])
+	})
+
+	return bytes
+}
+
+function sfntUint32Sum(bytes: Uint8Array, offset = 0, length = bytes.length) {
+	const end = offset + length
+	let sum = 0
+	for (let pos = offset; pos < end; pos += 4) {
+		const b0 = bytes[pos] ?? 0
+		const b1 = pos + 1 < end ? bytes[pos + 1] : 0
+		const b2 = pos + 2 < end ? bytes[pos + 2] : 0
+		const b3 = pos + 3 < end ? bytes[pos + 3] : 0
+		sum = (sum + (((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) >>> 0)) >>> 0
+	}
+	return sum
 }
 
 describe('Local Fonts helpers', () => {
@@ -331,5 +423,147 @@ describe('Local Fonts helpers', () => {
 		expect(monoOnly.name).toBe('ComicCode')
 		expect(monoOnly.families['ggsans-Normal']).toBeUndefined()
 		expect(monoOnly.families['ggmono-Normal']).toBeDefined()
+	})
+
+	it('encodes and decodes base64 cleanly across all byte lengths and padding cases', () => {
+		for (const len of [0, 1, 2, 3, 4, 5, 17, 12289, 25000]) {
+			const input = new Uint8Array(len)
+			for (let i = 0; i < len; i++) input[i] = (i * 37 + 11) & 0xff
+			const encoded = encodeBase64(input)
+			expect(encoded).toBe(Buffer.from(input).toString('base64'))
+			expect(decodeBase64(encoded)).toEqual(input)
+		}
+	})
+
+	it('normalizes oversized fonts by rewriting head.unitsPerEm with valid OpenType checksums', () => {
+		// Inter-like variable font (upem=2048, xHeight=1118 -> 0.546 vs gg sans 0.470)
+		const inter = makeSfntWithMetrics({
+			unitsPerEm: 2048,
+			os2Version: 4,
+			xHeight: 1118,
+			capHeight: 1490,
+			axes: [
+				{ tag: 'opsz', min: 14, def: 14, max: 32 },
+				{ tag: 'wght', min: 100, def: 400, max: 900 },
+			],
+		})
+		expect(parseFontMetrics(inter)).toEqual({
+			unitsPerEm: 2048,
+			xHeight: 1118,
+			capHeight: 1490,
+		})
+
+		const result = normalizeFontSize(inter, 'sans')
+		expect(result).not.toBeNull()
+		expect(result!.scale).toBeCloseTo(0.861, 2)
+
+		// Original buffer is untouched; patched buffer has updated upem and intact fvar
+		expect(parseFontMetrics(inter)?.unitsPerEm).toBe(2048)
+		expect(parseFontMetrics(result!.bytes)?.unitsPerEm).toBe(2379)
+		expect(parseFontAxes(result!.bytes)).toEqual({
+			opsz: { min: 14, default: 14, max: 32 },
+			wght: { min: 100, default: 400, max: 900 },
+		})
+
+		// Verify head table directory checksum and whole-font OpenType checkSumAdjustment
+		const view = new DataView(result!.bytes.buffer)
+		const headOffset = view.getUint32(20, false)
+		const headLength = view.getUint32(24, false)
+		const storedHeadCsum = view.getUint32(16, false)
+		const headZeroAdj = result!.bytes.slice(headOffset, headOffset + headLength)
+		new DataView(headZeroAdj.buffer).setUint32(8, 0, false)
+		expect(storedHeadCsum).toBe(sfntUint32Sum(headZeroAdj))
+		expect(sfntUint32Sum(result!.bytes)).toBe(0xb1b0afba)
+	})
+
+	it('skips fonts already matching Discord size, handles mono target, capHeight fallback, and clamping', () => {
+		const ggSans = makeSfntWithMetrics({
+			unitsPerEm: 1000,
+			os2Version: 4,
+			xHeight: 470,
+			capHeight: 690,
+		})
+		expect(normalizeFontSize(ggSans, 'sans')).toBeNull()
+
+		const comicCode = makeSfntWithMetrics({
+			sfntVersion: 0x4f54544f,
+			unitsPerEm: 1000,
+			os2Version: 4,
+			xHeight: 550,
+			capHeight: 700,
+		})
+		const monoResult = normalizeFontSize(comicCode, 'mono')
+		expect(monoResult).not.toBeNull()
+		expect(parseFontMetrics(monoResult!.bytes)?.unitsPerEm).toBe(1132)
+		expect(monoResult!.scale).toBeCloseTo(0.883, 2)
+
+		// Falls back to capHeight when sxHeight is missing
+		const capOnly = makeSfntWithMetrics({
+			unitsPerEm: 1000,
+			os2Version: 2,
+			xHeight: 0,
+			capHeight: 800,
+		})
+		expect(
+			computeNormalizedUnitsPerEm(parseFontMetrics(capOnly)!, 'sans'),
+		).toEqual({
+			unitsPerEm: 1159,
+			scale: 1000 / 1159,
+		})
+
+		// OS/2 v1 lacks sxHeight/sCapHeight -> no normalization
+		const legacyOs2 = makeSfntWithMetrics({ unitsPerEm: 1000, os2Version: 1 })
+		expect(normalizeFontSize(legacyOs2, 'sans')).toBeNull()
+
+		// Extreme x-height clamps scale to [0.5, 1.5] and rejects out-of-range upem
+		expect(
+			computeNormalizedUnitsPerEm({ unitsPerEm: 1000, xHeight: 50 }, 'sans'),
+		).toEqual({ unitsPerEm: 667, scale: 1000 / 667 })
+		expect(
+			computeNormalizedUnitsPerEm({ unitsPerEm: 1000, xHeight: 2000 }, 'sans'),
+		).toEqual({ unitsPerEm: 2000, scale: 0.5 })
+		expect(patchFontUnitsPerEm(ggSans, 10)).toBeNull()
+		expect(patchFontUnitsPerEm(ggSans, 20000)).toBeNull()
+	})
+
+	it('uses normalizedPath only when matchDiscordSize is enabled and formats scale summaries', () => {
+		const entry = {
+			name: 'InterVariable.ttf',
+			path: '/files/inter.ttf',
+			normalizedPath: '/files/inter-norm.ttf',
+			normalizedScale: 0.861,
+			axes: { wght: { min: 100, default: 400, max: 900 } },
+		}
+
+		const matchedDefault = buildCombinedFontPack({
+			sans: { regular: entry },
+			mono: {},
+		})
+		expect(matchedDefault.families['ggsans-Normal']).toEqual([
+			{
+				path: '/files/inter-norm.ttf',
+				weight: 400,
+				italic: false,
+				axes: { wght: 400 },
+			},
+		])
+
+		const unmatched = buildCombinedFontPack({
+			matchDiscordSize: false,
+			sans: { regular: entry },
+			mono: {},
+		})
+		expect(unmatched.families['ggsans-Normal']).toEqual([
+			{
+				path: '/files/inter.ttf',
+				weight: 400,
+				italic: false,
+				axes: { wght: 400 },
+			},
+		])
+
+		expect(formatScaleSummary(0.861)).toBe('86% size')
+		expect(formatScaleSummary(1)).toBeNull()
+		expect(formatScaleSummary(undefined)).toBeNull()
 	})
 })
