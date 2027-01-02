@@ -78,13 +78,26 @@
       "author": "Tim Dortmann (https://github.com/tdortman \"GitHub\")",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       },
       "versions": {
         "1.0.0": {
           "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.role-colour-everywhere@1.0.0.zip",
           "sha256": "4304688f6c6c8bd707a1fdf9e3c9167110cf3de0888fc0b85d3dafcc2cd74a9a",
           "size": 6155,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://tdortman.github.io/valenced-plugins/pool/com.tdortman.role-colour-everywhere@1.0.1.zip",
+          "sha256": "98815cf68917c211a7edde900f4092b7e95661e153d2dc910532ee1a443f5660",
+          "size": 6748,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
